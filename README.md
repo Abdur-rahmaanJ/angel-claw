@@ -50,7 +50,7 @@ $ cd my-agent && cp .env.example .env && uv sync
 $ uv run python main.py                          # headless agent: cron, watchers, webhooks
 ```
 
-See [Deploying Agents from a Directory](docs/agent-directories.md) for the full tutorial.
+See [Deploying Agents from a Directory](docs/agent-directories.md) for the full tutorial, or the [Server Memory Monitor tutorial](docs/server-memory-monitor.md) for an hourly server check that sends mail.
 
 ---
 

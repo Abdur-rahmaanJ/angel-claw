@@ -256,6 +256,8 @@ replace `send_alert` with your alert channel, and implement the side-effecting
 skills. This pattern covers monitoring/detection/response workloads without
 any security-specific framework code.
 
+For a complete step-by-step server tutorial (hourly memory check + fake `send_mail`), see [server-memory-monitor.md](server-memory-monitor.md).
+
 ## 8. Deploying on a server
 
 ### systemd

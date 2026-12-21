@@ -1,0 +1,14 @@
+[project]
+name = "memory-monitor"
+version = "0.1.0"
+requires-python = ">=3.10"
+dependencies = [
+    "angel-claw",
+]
+
+[tool.angel-claw]
+name = "Memory Monitor"
+model = "openai/gpt-4o-mini"
+skills_dirs = ["skills"]
+data_dir = ".angelclaw"
+web = { host = "127.0.0.1", port = 5000, enabled = false }

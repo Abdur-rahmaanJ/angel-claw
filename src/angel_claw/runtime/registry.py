@@ -38,11 +38,23 @@ class TieredSkillRegistry:
         internal_skills = os.path.join(
             os.path.dirname(os.path.dirname(__file__)), "skills"
         )
-        local_skills = os.path.join(os.getcwd(), "skills")
+        agent_skills = list(getattr(settings, "agent_skills_dirs", []) or [])
+        if agent_skills:
+            skill_dirs = [internal_skills, *agent_skills]
+        else:
+            skill_dirs = [internal_skills, os.path.join(os.getcwd(), "skills")]
+        # Modules shipped in the agent's own skills dirs are eager: they are
+        # small, project-specific tools the agent is expected to use directly.
+        self._agent_modules = set()
+        for d in agent_skills:
+            if os.path.isdir(d):
+                for fn in os.listdir(d):
+                    if fn.endswith(".py") and fn != "__init__.py":
+                        self._agent_modules.add(fn[:-3])
         user_skills = self.user_root / "skills"
         user_skills.mkdir(parents=True, exist_ok=True)
 
-        self.manager = SkillManager([internal_skills, local_skills, str(user_skills)])
+        self.manager = SkillManager(skill_dirs + [str(user_skills)])
         self._config_cache: tuple[float, dict] | None = None
         # Modules whose tool schemas were requested with load_skill_tools.
         self._loaded_modules: set[str] = set()
@@ -76,13 +88,21 @@ class TieredSkillRegistry:
         module = self.manager.skill_modules.get(name, name)
         if not tool_enabled(self.get_skill_config(), module, name):
             return False
-        return module in EAGER_MODULES or module in self._loaded_modules
+        return (
+            module in EAGER_MODULES
+            or module in self._loaded_modules
+            or module in self._agent_modules
+        )
 
     def is_module_enabled(self, module: str) -> bool:
         return module_enabled(self.get_skill_config(), module)
 
     def is_module_loaded(self, module: str) -> bool:
-        return module in EAGER_MODULES or module in self._loaded_modules
+        return (
+            module in EAGER_MODULES
+            or module in self._loaded_modules
+            or module in self._agent_modules
+        )
 
     def load_module(self, module: str) -> str:
         """Expose a lazily-loaded module's tools for later turns."""
@@ -129,13 +149,30 @@ class TieredSkillRegistry:
         return "Skill modules:\n" + "\n".join(lines)
 
     async def get_tool_definitions(self) -> List[Dict[str, Any]]:
+        denied = set(getattr(settings, "policy_deny", None) or [])
         local_tools = [
             tool
             for tool in self.manager.get_tool_definitions()
             if self._tool_enabled(tool["function"]["name"])
+            and tool["function"]["name"] not in denied
         ]
         mcp_tools = await mcp_manager.get_tool_definitions()
         return local_tools + mcp_tools
+
+    def _check_policy(self, name: str) -> Optional[str]:
+        """Apply optional agent tool policy (deny / require approval)."""
+        if name in (getattr(settings, "policy_deny", None) or []):
+            return f"Error: Tool '{name}' is disabled by policy."
+        if name in (getattr(settings, "policy_require_approval", None) or []):
+            from ..agent import get_active_agent
+
+            agent = get_active_agent()
+            if not agent or not agent.is_tool_approved(name):
+                return (
+                    f"Approval required: tool '{name}' was not executed. "
+                    "An operator must approve it first."
+                )
+        return None
 
     @property
     def skills(self) -> Dict[str, Callable]:
@@ -153,6 +190,9 @@ class TieredSkillRegistry:
             arguments = {}
 
         if name in self.manager.skills:
+            policy_error = self._check_policy(name)
+            if policy_error:
+                return policy_error
             if not self._tool_enabled(name):
                 return f"Error: Tool '{name}' is disabled in Skills settings."
             func = self.manager.skills[name]
@@ -294,9 +334,14 @@ class TieredSkillRegistry:
                 if is_async:
                     result = await asyncio.wait_for(func(**kwargs), timeout=30)
                 else:
+                    import contextvars
+
                     loop = asyncio.get_event_loop()
+                    ctx = contextvars.copy_context()
                     result = await asyncio.wait_for(
-                        loop.run_in_executor(self._executor, lambda: func(**kwargs)),
+                        loop.run_in_executor(
+                            self._executor, ctx.run, lambda: func(**kwargs)
+                        ),
                         timeout=30,
                     )
                 return result

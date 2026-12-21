@@ -7,20 +7,23 @@ import uuid
 
 from .config import settings
 
-_STORE_DIR = os.path.join(settings.memory_persist_dir, "mobile_bridge")
+
+def _store_dir() -> str:
+    return os.path.join(settings.memory_persist_dir, "mobile_bridge")
 
 
 def _lock_path(name: str) -> str:
-    return os.path.join(_STORE_DIR, f"{name}.lock")
+    return os.path.join(_store_dir(), f"{name}.lock")
 
 
 def _store_path(name: str) -> str:
-    return os.path.join(_STORE_DIR, f"{name}.json")
+    return os.path.join(_store_dir(), f"{name}.json")
 
 
 def _with_store(name: str, mutate):
     """Read-modify-write a JSON store under an exclusive cross-process lock."""
-    os.makedirs(_STORE_DIR, exist_ok=True, mode=0o700)
+    store_dir = _store_dir()
+    os.makedirs(store_dir, exist_ok=True, mode=0o700)
     with open(_lock_path(name), "w") as lock_file:
         fcntl.flock(lock_file, fcntl.LOCK_EX)
         try:

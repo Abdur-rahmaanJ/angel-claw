@@ -1,12 +1,15 @@
 from pathlib import Path
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from pydantic import Field
-from typing import Optional
+from typing import List, Optional
 
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
-        env_file=".env", env_file_encoding="utf-8", extra="ignore"
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+        populate_by_name=True,
     )
 
     # Gateway Settings
@@ -143,5 +146,50 @@ class Settings(BaseSettings):
     initial_free_credits: int = Field(1000, validation_alias="INITIAL_FREE_CREDITS")
     credits_enabled: bool = Field(True, validation_alias="CREDITS_ENABLED")
 
+    # Agent project settings (populated by angel_claw.project / Agent)
+    agent_root: Optional[str] = None
+    agent_name: Optional[str] = None
+    agent_skills_dirs: List[str] = Field(default_factory=list)
+    web_host: str = "127.0.0.1"
+    web_port: int = 5000
+    web_enabled: bool = True
+    # Optional tool policy (see improv-plan.md §9.3)
+    policy_require_approval: List[str] = Field(default_factory=list)
+    policy_deny: List[str] = Field(default_factory=list)
 
-settings = Settings()
+
+from contextvars import ContextVar
+
+base_settings = Settings()
+_current_settings: ContextVar[Optional[Settings]] = ContextVar(
+    "angel_claw_current_settings", default=None
+)
+
+
+class SettingsProxy:
+    """Attribute access resolves to the active agent's Settings (contextvar) or default.
+
+    Existing modules do ``from angel_claw.config import settings`` and read
+    attributes at call time; proxying keeps that API while letting ``Agent`` run
+    with its own isolated settings instance.
+    """
+
+    def _resolve(self) -> Settings:
+        return _current_settings.get() or base_settings
+
+    def __getattr__(self, name):
+        return getattr(self._resolve(), name)
+
+    def __setattr__(self, name, value):
+        setattr(self._resolve(), name, value)
+
+    def __repr__(self):
+        return repr(self._resolve())
+
+    @property
+    def active(self) -> Settings:
+        return self._resolve()
+
+
+settings = SettingsProxy()
+

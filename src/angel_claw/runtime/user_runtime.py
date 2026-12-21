@@ -65,9 +65,10 @@ class UserRuntime:
         project_root = Path(
             os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
         ).parent
-        search_paths = [
-            project_root / "SOUL.md",
-        ]
+        search_paths = []
+        if getattr(settings, "agent_root", None):
+            search_paths.append(Path(settings.agent_root) / "SOUL.md")
+        search_paths.append(project_root / "SOUL.md")
 
         for path in search_paths:
             if path.exists():

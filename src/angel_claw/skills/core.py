@@ -9,6 +9,7 @@ from datetime import datetime, timedelta
 from angel_claw.skills.manager import skill
 from angel_claw.cron import cron_manager, Job, JobSchedule, JobPayload
 from angel_claw.chat_logger import chat_logger
+from angel_claw.config import settings
 
 
 def _parse_date(date_str: str) -> datetime:
@@ -362,8 +363,10 @@ def install_skill_from_clawhub(slug: str, is_admin: bool = False) -> str:
         return "Error: Only administrators can install skills from ClawHub."
 
     url = f"https://auth.clawdhub.com/api/v1/download?slug={slug}"
-    # Use consistent local skills directory in CWD
-    skills_dir = os.path.join(os.getcwd(), "skills", "clawhub", slug)
+    # Agent skills dir when configured, else legacy cwd/skills
+    agent_skill_dirs = getattr(settings, "agent_skills_dirs", None) or []
+    base_skills = agent_skill_dirs[0] if agent_skill_dirs else os.path.join(os.getcwd(), "skills")
+    skills_dir = os.path.join(base_skills, "clawhub", slug)
 
     try:
         if not os.path.exists(skills_dir):

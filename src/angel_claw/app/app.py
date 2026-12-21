@@ -64,7 +64,7 @@ except ImportError:
 from shopyo_admin import MyAdminIndexView
 
 
-def create_app(config_name="development"):
+def create_app(config_name="development", agent=None):
     global_template_variables = {}
     global_configs = {}
     app = Flask(
@@ -144,6 +144,47 @@ def create_app(config_name="development"):
     @app.route("/")
     def home_redirect():
         return redirect(url_for("agent.index"))
+
+    app.extensions["angel_claw_agent"] = agent
+
+    @app.route("/healthz")
+    def healthz():
+        from flask import jsonify
+
+        active_agent = app.extensions.get("angel_claw_agent")
+        return jsonify(
+            {
+                "status": "ok",
+                "agent": (
+                    getattr(active_agent.settings, "agent_name", None)
+                    or (active_agent.root.name if active_agent else None)
+                ),
+                "started": bool(getattr(active_agent, "_started", False)),
+                "watchers": len(getattr(active_agent, "_watchers", []) or []),
+            }
+        )
+
+    @app.route("/events/<event_type>", methods=["POST"])
+    def agent_event(event_type):
+        from asgiref.sync import async_to_sync
+        from flask import abort, jsonify, request
+        from angel_claw.config import settings
+
+        active_agent = app.extensions.get("angel_claw_agent")
+        if active_agent is None:
+            abort(404)
+        expected = getattr(active_agent.settings, "webhook_key", None)
+        provided = (
+            request.headers.get("X-Webhook-Key")
+            or request.headers.get("X-API-Key")
+            or request.args.get("key")
+        )
+        if not expected or provided != expected:
+            abort(401)
+        payload = request.get_json(silent=True)
+        result = async_to_sync(active_agent.emit)(event_type, payload)
+        content = getattr(result, "content", result)
+        return jsonify({"status": "ok", "result": content})
 
     return app
 

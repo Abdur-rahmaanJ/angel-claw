@@ -42,6 +42,16 @@ $ angel-claw serve     # Starts the Agent OS Gateway + Web Dashboard
 $ angel-claw chat      # Authenticated CLI mode
 ```
 
+### Deploy an agent from a directory (new)
+
+```bash
+$ angel-claw init my-agent --template watcher   # pyproject.toml + main.py + skills/
+$ cd my-agent && cp .env.example .env && uv sync
+$ uv run python main.py                          # headless agent: cron, watchers, webhooks
+```
+
+See [Deploying Agents from a Directory](docs/agent-directories.md) for the full tutorial.
+
 ---
 
 ## 🚀 Quick Setup

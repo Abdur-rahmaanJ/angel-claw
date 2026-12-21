@@ -5,11 +5,8 @@ import os
 
 class MemoryManager:
     def __init__(self):
-        # We don't strictly need to create settings.memory_persist_dir anymore
-        # as we are using get_user_root, but we keep it for now if needed.
-        if not os.path.exists(settings.memory_persist_dir):
-            os.makedirs(settings.memory_persist_dir)
-            
+        pass
+
     def get_memos(self, user_id: str, session_id: str) -> MemOS:
         # Use user-isolated root: ~/.angelclaw/users/{user_id}/memory
         # We use namespaces within this shared directory for thread isolation

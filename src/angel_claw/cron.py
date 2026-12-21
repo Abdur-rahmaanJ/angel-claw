@@ -3,6 +3,7 @@ import json
 import time
 import asyncio
 import logging
+import threading
 import httpx
 from datetime import datetime, timedelta
 from typing import List, Dict, Any, Optional, Callable
@@ -737,4 +738,43 @@ class CronManager:
             self._release_lease()
 
 
-cron_manager = CronManager()
+_cron_managers: Dict[str, "CronManager"] = {}
+_cron_managers_lock = threading.Lock()
+
+
+def get_cron_manager(persist_dir: Optional[str] = None) -> "CronManager":
+    """Return the CronManager for a persist dir (shared per directory)."""
+    if persist_dir is None:
+        persist_dir = os.path.join(settings.memory_persist_dir, "cron")
+    key = os.path.abspath(persist_dir)
+    with _cron_managers_lock:
+        manager = _cron_managers.get(key)
+        if manager is None:
+            manager = CronManager(persist_dir=key)
+            _cron_managers[key] = manager
+        return manager
+
+
+class _CronManagerProxy:
+    """Backwards-compatible global that resolves to the active agent's manager."""
+
+    def _resolve(self) -> "CronManager":
+        override = self.__dict__.get("_persist_override")
+        return get_cron_manager(override)
+
+    def __getattr__(self, name):
+        return getattr(self._resolve(), name)
+
+    def __setattr__(self, name, value):
+        if name == "persist_dir":
+            default = os.path.join(settings.memory_persist_dir, "cron")
+            same = os.path.abspath(str(value)) == os.path.abspath(str(default))
+            object.__setattr__(self, "_persist_override", None if same else value)
+            return
+        if name == "jobs":
+            self._resolve().jobs = value
+            return
+        setattr(self._resolve(), name, value)
+
+
+cron_manager = _CronManagerProxy()

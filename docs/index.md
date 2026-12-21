@@ -46,4 +46,6 @@ Check out the following guides to learn more:
 - [Multi-Channel Bridges (Telegram/WhatsApp)](bridges.md)
 - [Developer API Reference](api.md)
 - [Skills System](skills.md)
+- [Deploying Agents from a Directory](agent-directories.md)
+- [Tutorial: Server Memory Monitor Agent](server-memory-monitor.md)
 - [Production Deployment Guide](deployment.md)

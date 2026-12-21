@@ -493,9 +493,11 @@ def print_usage():
     table.add_column("What it does", style="white")
 
     rows = [
+        ("init [dir] [--template minimal|web|watcher]", "Create a deployable agent directory"),
+        ("run [dir] [--headless] [--port N]", "Run an agent directory (main.py equivalent)"),
+        ("serve [dir]", "Start the web dashboard and background bridges"),
+        ("chat [dir]", "Start an interactive terminal chat"),
         ("setup", "Create the database and the first admin account"),
-        ("serve", "Start the web dashboard and background bridges"),
-        ("chat", "Start an interactive terminal chat"),
         ("bridges", "Run only Telegram, WhatsApp and the cron worker"),
         ("gateway", "Run the FastAPI gateway for API clients"),
         ("status", "Show configuration and database status"),
@@ -526,11 +528,89 @@ def main():
         print_usage()
         return
 
+    if len(sys.argv) > 1 and sys.argv[1] == "init":
+        from .scaffold import init_agent
+
+        args = sys.argv[2:]
+        template = "minimal"
+        target = "."
+        i = 0
+        while i < len(args):
+            arg = args[i]
+            if arg == "--template" and i + 1 < len(args):
+                template = args[i + 1]
+                i += 2
+                continue
+            if not arg.startswith("-"):
+                target = arg
+            i += 1
+        try:
+            written = init_agent(target, template=template)
+        except ValueError as e:
+            print(f"Error: {e}")
+            sys.exit(1)
+        print(f"Initialized agent in {os.path.abspath(target)}")
+        for path in written:
+            print(f"  created {os.path.relpath(path, target)}")
+        print(f"\nNext:\n  cd {target}\n  uv sync\n  uv run python main.py")
+        return
+
+    if len(sys.argv) > 1 and sys.argv[1] == "run":
+        from .agent import Agent
+
+        args = sys.argv[2:]
+        target = None
+        headless = "--headless" in args or "--no-web" in args
+        port = None
+        host = None
+        i = 0
+        while i < len(args):
+            arg = args[i]
+            if arg in ("--port", "-p") and i + 1 < len(args):
+                port = int(args[i + 1])
+                i += 2
+                continue
+            if arg == "--host" and i + 1 < len(args):
+                host = args[i + 1]
+                i += 2
+                continue
+            if not arg.startswith("-"):
+                target = arg
+            i += 1
+        agent = Agent(root=target)
+        if headless:
+            agent.settings.web_enabled = False
+        if port:
+            agent.settings.web_port = port
+        if host:
+            agent.settings.web_host = host
+        agent.run()
+        return
+
     if len(sys.argv) > 1 and sys.argv[1] == "chat":
         if "--reconfigure" in sys.argv:
             from .config.wizard import run_wizard
 
             run_wizard()
+
+        # `angel-claw chat [dir]` runs an agent directory; `--model`/`--api-base`
+        # values are not positional args.
+        positional = []
+        _skip = False
+        for arg in sys.argv[2:]:
+            if _skip:
+                _skip = False
+                continue
+            if arg in ("--model", "--api-base"):
+                _skip = True
+                continue
+            if not arg.startswith("-"):
+                positional.append(arg)
+        if positional:
+            from .agent import Agent
+
+            asyncio.run(Agent(root=positional[0]).chat())
+            return
 
         ensure_env()
         model_override = None
@@ -547,14 +627,27 @@ def main():
         port = 5000
         debug = "--debug" in sys.argv
         migrate = "--migrate" in sys.argv
-        for i, arg in enumerate(sys.argv):
+        target = None
+        i = 2
+        while i < len(sys.argv):
+            arg = sys.argv[i]
             if (arg == "--port" or arg == "-p") and i + 1 < len(sys.argv):
                 try:
                     port = int(sys.argv[i + 1])
                 except ValueError:
                     print(f"Error: Invalid port number '{sys.argv[i + 1]}'")
                     sys.exit(1)
-        start_web_server(port=port, debug=debug, migrate=migrate)
+                i += 2
+                continue
+            if not arg.startswith("-") and arg not in ("--debug", "--migrate"):
+                target = arg
+            i += 1
+        if target:
+            from .agent import Agent
+
+            Agent(root=target).serve(port=port)
+        else:
+            start_web_server(port=port, debug=debug, migrate=migrate)
     elif len(sys.argv) > 1 and sys.argv[1] == "tutorial":
         ensure_env()
         # Tutorial implementation will go here

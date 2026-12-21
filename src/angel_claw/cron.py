@@ -3,6 +3,7 @@ import json
 import time
 import asyncio
 import logging
+import threading
 import httpx
 from datetime import datetime, timedelta
 from typing import List, Dict, Any, Optional, Callable
@@ -568,33 +569,30 @@ class CronManager:
                     job, "succeeded", result=response.content
                 )
             elif job.payload.kind == "skill":
-                from .engine import AngelClawEngine
                 from .models import UserContext
-                import inspect
+                from .runtime.registry import TieredSkillRegistry
 
-                engine = AngelClawEngine()
-                # Skill execution logic
-                if job.payload.skill_name in engine.skill_manager.skills:
-                    func = engine.skill_manager.skills[job.payload.skill_name]
-
-                    args = job.payload.args or {}
-                    sig = inspect.signature(func)
-                    if "session_id" in sig.parameters and "session_id" not in args:
-                        args["session_id"] = job.session_id
-                    if "user_id" in sig.parameters and "user_id" not in args:
-                        args["user_id"] = job.user_id
-
-                    if inspect.iscoroutinefunction(func):
-                        res = await func(**args)
-                    else:
-                        res = func(**args)
-
-                    # Optionally notify user of result?
-                    # await self._send_proactive_message(f"Skill {job.payload.skill_name} executed: {res}", job.user_id)
-                else:
+                context = UserContext(
+                    user_id=job.user_id,
+                    email=f"{job.user_id}@angelclaw.local",
+                    roles=["user"],
+                    channel_type="cron",
+                    channel_identifier=job.session_id,
+                )
+                registry = TieredSkillRegistry(context)
+                skill_name = job.payload.skill_name
+                if skill_name not in registry.manager.skills:
                     logger.error(
-                        f"Skill {job.payload.skill_name} not found for job {job.name}"
+                        f"Skill {skill_name} not found for job {job.name}"
                     )
+                else:
+                    args = dict(job.payload.args or {})
+                    res = await registry.call_tool(skill_name, args, job.session_id)
+                    logger.info(f"Cron skill {skill_name} result: {res}")
+                    if job.name.startswith("task_"):
+                        self._mark_scheduled_task(
+                            job, "succeeded", result=str(res)
+                        )
         except Exception as e:
             logger.error(f"Error executing job {job.name}: {e}")
             self._mark_scheduled_task(job, "failed", error=str(e))
@@ -737,4 +735,43 @@ class CronManager:
             self._release_lease()
 
 
-cron_manager = CronManager()
+_cron_managers: Dict[str, "CronManager"] = {}
+_cron_managers_lock = threading.Lock()
+
+
+def get_cron_manager(persist_dir: Optional[str] = None) -> "CronManager":
+    """Return the CronManager for a persist dir (shared per directory)."""
+    if persist_dir is None:
+        persist_dir = os.path.join(settings.memory_persist_dir, "cron")
+    key = os.path.abspath(persist_dir)
+    with _cron_managers_lock:
+        manager = _cron_managers.get(key)
+        if manager is None:
+            manager = CronManager(persist_dir=key)
+            _cron_managers[key] = manager
+        return manager
+
+
+class _CronManagerProxy:
+    """Backwards-compatible global that resolves to the active agent's manager."""
+
+    def _resolve(self) -> "CronManager":
+        override = self.__dict__.get("_persist_override")
+        return get_cron_manager(override)
+
+    def __getattr__(self, name):
+        return getattr(self._resolve(), name)
+
+    def __setattr__(self, name, value):
+        if name == "persist_dir":
+            default = os.path.join(settings.memory_persist_dir, "cron")
+            same = os.path.abspath(str(value)) == os.path.abspath(str(default))
+            object.__setattr__(self, "_persist_override", None if same else value)
+            return
+        if name == "jobs":
+            self._resolve().jobs = value
+            return
+        setattr(self._resolve(), name, value)
+
+
+cron_manager = _CronManagerProxy()

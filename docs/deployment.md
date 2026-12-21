@@ -2,6 +2,8 @@
 
 This document provides guidelines for deploying Angel Claw in a production environment.
 
+For deploying one project directory as a standalone agent (`pyproject.toml` + `main.py` + `skills/`), see [Deploying Agents from a Directory](agent-directories.md).
+
 ---
 
 ## 1. Architecture Overview

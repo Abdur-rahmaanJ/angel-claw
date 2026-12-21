@@ -2,6 +2,31 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.21.0] - 2026-12-21
+
+### Added
+
+- Deployable agent directories: an agent is a Python project (`pyproject.toml` with `[tool.angel-claw]`, `main.py`, `skills/`, `.angelclaw/` data dir) that imports `angel_claw` and runs independently of other agents on the same machine.
+- `Agent` facade with isolated settings/paths/skills, `handle()`, `emit()`, `@watcher`, `@on_event`, `on_proactive`/`notify()`, headless `start(web=False)`/`stop()`, `serve()`, `chat()` and `run()`.
+- Optional tool policy in `[tool.angel-claw.policy]`: `deny` hides tools, `require_approval` gates side-effecting tools until `agent.approve_tool()` is called.
+- Web routes `GET /healthz` and authenticated `POST /events/<type>` for watcher/webhook-driven agents.
+- CLI commands `angel-claw init [dir] --template minimal|web|watcher`, `angel-claw run [dir]`, and optional directory argument for `serve`/`chat`.
+- `examples/server-sentinel/` headless watcher/webhook/alert example and `examples/memory-monitor/` hourly memory check with fake `send_mail`.
+- Documentation tutorials: `docs/agent-directories.md` and `docs/server-memory-monitor.md` (systemd/Docker deployment, cron scheduling, real SMTP swap).
+
+### Changed
+
+- Settings, cron managers, skill discovery and runtime data resolve per agent (agent root + `.angelclaw/`) instead of global `~/.angelclaw` and `os.getcwd()/skills`; legacy CLI installs keep the old fallback.
+- Cron jobs and prompts now execute through the agent-scoped skill registry/settings.
+- Agent-local skill modules are exposed eagerly to the model.
+- Bumped version to 0.21.0.
+
+### Fixed
+
+- Cron `skill` payloads use `TieredSkillRegistry` instead of the nonexistent `engine.skill_manager`, so scheduled skill jobs run with policy, timeout and sandboxing.
+- Webhook auth reads `WEBHOOK_KEY` from the active agent's settings.
+- Importing `angel_claw` no longer creates directories or starts services.
+
 ## [0.19.1] - 2026-11-26
 
 ### Fixed
